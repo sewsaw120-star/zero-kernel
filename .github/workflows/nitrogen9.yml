@@ -1,0 +1,53 @@
+name: Build Mi Max 3 Kernel v9
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Auto-Fix Builder for Nitrogen
+        run: |
+          mkdir -p zkb/modifications/nitrogen/anykernel3/ramdisk
+          python3 - << 'EOF'
+          p = "zkb/core/kernel_builder.py"
+          s = open(p).read()
+          s = s.replace('with open(fname, "r", encoding="utf-8") as f:', 'if not fname.exists(): continue\n            with open(fname, "r", encoding="utf-8") as f:')
+          old_open = 'with open(defconfig, "a", encoding="utf-8") as f:'
+          new_open = 'if defconfig.is_dir():\n            cfg_root = defconfig\n            defconfig = next(cfg_root.rglob("*nitrogen*defconfig"))\n            self._defconfig = str(defconfig.relative_to(cfg_root))\n            gw = self.rmanager.paths[self.codename] / "scripts" / "gcc-wrapper.py"\n            if gw.exists(): gw.write_text(gw.read_text().replace("print >> sys.stderr,", "print(").replace("e.strerror", "e.strerror, file=sys.stderr)"))\n        with open(defconfig, "a", encoding="utf-8") as f:'
+          s = s.replace(old_open, new_open)
+          open(p, "w").write(s)
+          print("ALL PATCHES & PYTHON3 WRAPPER FIXED!")
+          EOF
+
+      - name: Install UV
+        run: |
+          UV_VERSION=$(cat ./uv-version.txt | tr -d ' \n')
+          curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | sh
+
+      - name: Activate .venv
+        run: |
+          uv sync --frozen
+          echo PATH=${GITHUB_WORKSPACE}/.venv/bin:$PATH >> $GITHUB_ENV
+
+      - name: Build Nitrogen Kernel
+        run: |
+          export PYTHONPATH=$(pwd)
+          python3 zkb kernel --build-env docker --base los --codename nitrogen --lkv 4.4 --clean-image
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMax3-NetHunter-Kernel
+          path: "kernel/*.zip"
+          retention-days: 3
+          if-no-files-found: "error"
