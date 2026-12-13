@@ -1,0 +1,55 @@
+name: Build Mi Max 3 Kernel v10
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Auto-Fix Builder for Nitrogen
+        run: |
+          mkdir -p zkb/modifications/nitrogen/anykernel3/ramdisk
+          python3 - << 'EOF'
+          p = "zkb/core/kernel_builder.py"
+          s = open(p).read()
+          s = s.replace('with open(fname, "r", encoding="utf-8") as f:', 'if not fname.exists(): continue\n            with open(fname, "r", encoding="utf-8") as f:')
+          old_open = 'with open(defconfig, "a", encoding="utf-8") as f:'
+          new_open = 'if defconfig.is_dir():\n            defconfig = next(defconfig.rglob("*nitrogen*defconfig"))\n            gw = self.rmanager.paths[self.codename] / "scripts" / "gcc-wrapper.py"\n            if gw.exists(): gw.write_text(gw.read_text().replace("print >> sys.stderr,", "print(").replace("e.strerror", "e.strerror, file=sys.stderr)"))\n        with open(defconfig, "a", encoding="utf-8") as f:'
+          s = s.replace(old_open, new_open)
+          s = s.replace('f"make {self._defconfig}"', 'f"make {next((self.rmanager.paths[self.codename] / \'arch/arm64/configs\').rglob(\'*nitrogen*defconfig\')).relative_to(self.rmanager.paths[self.codename] / \'arch/arm64/configs\')}"')
+          s = s.replace('self._defconfig', '(self._defconfig or str(next((self.rmanager.paths[self.codename] / "arch/arm64/configs").rglob("*nitrogen*defconfig")).relative_to(self.rmanager.paths[self.codename] / "arch/arm64/configs")))')
+          open(p, "w").write(s)
+          print("ALL SET WITHOUT SETTER!")
+          EOF
+
+      - name: Install UV
+        run: |
+          UV_VERSION=$(cat ./uv-version.txt | tr -d ' \n')
+          curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | sh
+
+      - name: Activate .venv
+        run: |
+          uv sync --frozen
+          echo PATH=${GITHUB_WORKSPACE}/.venv/bin:$PATH >> $GITHUB_ENV
+
+      - name: Build Nitrogen Kernel
+        run: |
+          export PYTHONPATH=$(pwd)
+          python3 zkb kernel --build-env docker --base los --codename nitrogen --lkv 4.4 --clean-image
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMax3-NetHunter-Kernel
+          path: "kernel/*.zip"
+          retention-days: 3
+          if-no-files-found: "error"
