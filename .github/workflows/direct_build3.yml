@@ -1,0 +1,76 @@
+name: Direct Mi Max 3 Kernel Build v3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 wget zip zstd device-tree-compiler
+
+      - name: Download Toolchain & Kernel Source
+        run: |
+          git clone --depth=1 https://github.com/MiCode/Xiaomi_Kernel_OpenSource -b nitrogen-q-oss kernel_src
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 -b lineage-19.1 gcc64
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 -b lineage-19.1 gcc32
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 -b master ak3
+
+      - name: Fix Scripts & Build Kernel
+        run: |
+          cd kernel_src
+          sed -i 's/print >> sys.stderr, args\[0\] + \x27:\x27,e.strerror/print(args[0] + ":", e.strerror, file=sys.stderr)/g' scripts/gcc-wrapper.py || true
+          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c_shipped || true
+          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
+          
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CROSS_COMPILE=$(pwd)/../gcc64/bin/aarch64-linux-android-
+          export CROSS_COMPILE_ARM32=$(pwd)/../gcc32/bin/arm-linux-androideabi-
+          
+          CFG=$(find arch/arm64/configs -name "*nitrogen*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+          echo "Using defconfig: $CFG"
+          make O=out HOSTCFLAGS="-fcommon" $CFG
+          
+          ./scripts/config --file out/.config \
+            -e CONFIG_MODULES \
+            -e CONFIG_MODULE_UNLOAD \
+            -e CONFIG_MODULE_FORCE_LOAD \
+            -e CONFIG_MODULE_FORCE_UNLOAD \
+            -e CONFIG_MAC80211 \
+            -e CONFIG_CFG80211_WEXT \
+            -e CONFIG_RTL8187 \
+            -e CONFIG_RTLWIFI \
+            -e CONFIG_ATH9K_HTC \
+            -e CONFIG_RT2800USB \
+            -e CONFIG_RT2800USB_RT33XX \
+            -e CONFIG_RT2800USB_RT35XX \
+            -e CONFIG_RT2800USB_RT53XX \
+            -e CONFIG_USB_ACM \
+            -e CONFIG_USB_SERIAL \
+            -e CONFIG_USB_SERIAL_CP210X \
+            -e CONFIG_USB_SERIAL_FTDI_SIO \
+            -d CONFIG_CONCURRENT_MODE
+          
+          make O=out HOSTCFLAGS="-fcommon" olddefconfig
+          make -j$(nproc --all) O=out HOSTCFLAGS="-fcommon" Image.gz-dtb
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          cp kernel_src/out/arch/arm64/boot/Image.gz-dtb ak3/
+          cp zkb/modifications/nitrogen/anykernel3/anykernel.sh ak3/
+          cd ak3
+          zip -r9 ../MiMax3-NetHunter-Kernel.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMax3-NetHunter-Kernel
+          path: "MiMax3-NetHunter-Kernel.zip"
+          retention-days: 5
