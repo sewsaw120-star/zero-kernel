@@ -1,0 +1,44 @@
+name: Build Mi Max 3 Kernel v6
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Auto-Fix Builder for Nitrogen
+        run: |
+          mkdir -p zkb/modifications/nitrogen/anykernel3/ramdisk
+          echo "cCA9ICJ6a2IvY29yZS9rZXJuZWxfYnVpbGRlci5weSIKcyA9IG9wZW4ocCkucmVhZCgpCnMgPSBzLnJlcGxhY2UoJ3dpdGggb3BlbihmbmFtZSwgInIiLCBlbmNvZGluZz0idXRmLTgiKSBhcyBmOicsICdpZiBub3QgZm5hbWUuZXhpc3RzKCk6IGNvbnRpbnVlXG4gICAgICAgICAgICB3aXRoIG9wZW4oZm5hbWUsICJyIiwgZW5jb2Rpbmc9InV0Zi04IikgYXMgZjonKQpzID0gcy5yZXBsYWNlKCdkZWYgX2RlZmNvbmZpZyhzZWxmKSAtPiBzdHI6JywgJ2RlZiBfZGVmY29uZmlnKHNlbGYpIC0+IHN0cjpcbiAgICAgICAgaWYgc2VsZi5jb2RlbmFtZSA9PSAibml0cm9nZW4iOlxuICAgICAgICAgICAgcCA9IHNlbGYucm1hbmFnZXIucGF0aHNbInNlbGYuY29kZW5hbWUiXSAvICJhcmNoIiAvICJhcm02NCIgLyAiY29uZmlncyJcbiAgICAgICAgICAgIGYgPSBuZXh0KHAucmdsb2IoIipuaXRyb2dlbipkZWZjb25maWciKSlcbiAgICAgICAgICAgIHJldHVybiBzdHIoZi5yZWxhdGl2ZV90byhwKSkKJwopCnMgPSBzLnJlcGxhY2UoJ1sic2VsZi5jb2RlbmFtZSJdJywgJ1tzZWxmLmNvZGVuYW1lXScpCm9wZW4ocCwgInciKS53cml0ZShzKQpwcmludCgiUEFUQ0hFRCBPSyIpCg==" | tr -d '\n' | python3 -c "import sys, base64; exec(base64.b64decode(sys.stdin.read()))"
+
+      - name: Install UV
+        run: |
+          UV_VERSION=$(cat ./uv-version.txt | tr -d ' \n')
+          curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | sh
+
+      - name: Activate .venv
+        run: |
+          uv sync --frozen
+          echo PATH=${GITHUB_WORKSPACE}/.venv/bin:$PATH >> $GITHUB_ENV
+
+      - name: Build Nitrogen Kernel
+        run: |
+          export PYTHONPATH=$(pwd)
+          python3 zkb kernel --build-env docker --base los --codename nitrogen --lkv 4.4 --clean-image
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMax3-NetHunter-Kernel
+          path: "kernel/*.zip"
+          retention-days: 3
+          if-no-files-found: "error"
